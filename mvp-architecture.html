@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escheatment MVP — Proof of Concept Architecture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0b0f1e; color: #d0d8e8; min-height: 100vh; }
+
+  .header { text-align: center; padding: 36px 20px 8px; }
+  .header h1 { font-size: 26px; font-weight: 700; color: #fff; }
+  .header .subtitle { font-size: 14px; color: #5a6e8a; margin-top: 4px; }
+  .header .badge { display: inline-block; margin-top: 10px; font-size: 11px; font-weight: 600; color: #40d080; background: rgba(64,208,128,0.1); border: 1px solid rgba(64,208,128,0.25); padding: 4px 14px; border-radius: 20px; letter-spacing: 0.8px; text-transform: uppercase; }
+
+  .tabs { display: flex; justify-content: center; gap: 4px; padding: 24px 20px 0; }
+  .tab { padding: 10px 22px; font-size: 13px; font-weight: 500; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; cursor: pointer; color: #6b7d96; background: transparent; transition: all 0.2s; }
+  .tab:hover { color: #a0b0c8; background: rgba(255,255,255,0.03); }
+  .tab.active { color: #fff; background: #151b30; border-color: #2a3555; }
+
+  .tab-content { display: none; }
+  .tab-content.active { display: block; }
+
+  .canvas { max-width: 1100px; margin: 0 auto; padding: 0 20px 50px; }
+
+  /* Architecture view */
+  .arch-container { background: #151b30; border: 1px solid #2a3555; border-top: none; border-radius: 0 0 12px 12px; padding: 30px 24px; }
+
+  .lane { margin-bottom: 14px; border-radius: 10px; padding: 18px; position: relative; }
+  .lane-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 12px; }
+
+  .lane-data { background: rgba(124,92,191,0.06); border: 1px solid rgba(124,92,191,0.15); }
+  .lane-data .lane-label { color: #a080d0; }
+
+  .lane-pipeline { background: rgba(45,107,196,0.06); border: 1px solid rgba(45,107,196,0.15); }
+  .lane-pipeline .lane-label { color: #5090dd; }
+
+  .lane-storage { background: rgba(26,144,96,0.06); border: 1px solid rgba(26,144,96,0.15); }
+  .lane-storage .lane-label { color: #40b878; }
+
+  .lane-api { background: rgba(200,120,50,0.06); border: 1px solid rgba(200,120,50,0.15); }
+  .lane-api .lane-label { color: #e09050; }
+
+  .lane-frontend { background: rgba(80,160,220,0.06); border: 1px solid rgba(80,160,220,0.15); }
+  .lane-frontend .lane-label { color: #60b8f0; }
+
+  .nodes-row { display: flex; flex-wrap: wrap; gap: 10px; }
+
+  .node { background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 12px 16px; flex: 1; min-width: 140px; max-width: 220px; cursor: pointer; transition: all 0.2s; }
+  .node:hover { background: rgba(255,255,255,0.07); border-color: rgba(255,255,255,0.18); transform: translateY(-1px); }
+  .node-icon { font-size: 22px; margin-bottom: 4px; }
+  .node-name { font-size: 12px; font-weight: 600; color: #e0e8f0; }
+  .node-desc { font-size: 10px; color: #5a6e8a; margin-top: 2px; line-height: 1.4; }
+  .node-tech { font-size: 9px; font-weight: 500; margin-top: 6px; display: inline-block; padding: 2px 8px; border-radius: 4px; }
+
+  .tech-java { color: #f89820; background: rgba(248,152,32,0.1); }
+  .tech-react { color: #61dafb; background: rgba(97,218,251,0.1); }
+  .tech-h2 { color: #40b878; background: rgba(64,184,120,0.1); }
+  .tech-python { color: #ffd43b; background: rgba(255,212,59,0.1); }
+
+  /* Flow connectors */
+  .flow { display: flex; justify-content: center; padding: 5px 0; }
+  .flow-down { display: flex; flex-direction: column; align-items: center; }
+  .flow-line { width: 2px; height: 14px; background: linear-gradient(to bottom, #2a3a5a, #3a5080); }
+  .flow-tip { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 6px solid #3a5080; }
+  .flow-text { font-size: 9px; color: #3a5080; margin-top: 1px; letter-spacing: 0.5px; }
+  .flow-group { display: flex; gap: 60px; }
+
+  /* Data flow view */
+  .dataflow { padding: 30px; }
+  .phase { margin-bottom: 28px; }
+  .phase-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .phase-num { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: #fff; flex-shrink: 0; }
+  .phase-title { font-size: 15px; font-weight: 600; color: #fff; }
+  .phase-body { margin-left: 40px; font-size: 13px; color: #7b8ca8; line-height: 1.7; }
+  .phase-body code { background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 4px; font-size: 12px; color: #a0c0e0; font-family: 'SF Mono', 'Fira Code', monospace; }
+  .phase-body .detail-list { margin-top: 8px; }
+  .phase-body .detail-list li { margin-bottom: 4px; padding-left: 16px; position: relative; }
+  .phase-body .detail-list li::before { content: ''; position: absolute; left: 0; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: #3a5080; }
+  .phase-connector { margin-left: 13px; width: 2px; height: 16px; background: linear-gradient(to bottom, #2a3a5a, transparent); }
+
+  /* Tech stack view */
+  .stack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding: 30px; }
+  .stack-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 20px; }
+  .stack-card h3 { font-size: 14px; color: #fff; margin-bottom: 6px; }
+  .stack-card .tech-badge { font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 4px; display: inline-block; margin-bottom: 10px; }
+  .stack-card p { font-size: 12px; color: #6b7d96; line-height: 1.6; }
+  .stack-card ul { list-style: none; padding: 0; margin-top: 8px; }
+  .stack-card li { font-size: 12px; color: #7b8ca8; padding: 3px 0 3px 16px; position: relative; }
+  .stack-card li::before { content: ''; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 50%; }
+
+  .c-java li::before { background: #f89820; }
+  .c-react li::before { background: #61dafb; }
+  .c-data li::before { background: #40b878; }
+  .c-infra li::before { background: #a080d0; }
+
+  /* Schema view */
+  .schema-section { padding: 30px; }
+  .schema-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+  .schema-table caption { text-align: left; font-size: 14px; font-weight: 600; color: #fff; padding: 8px 0; }
+  .schema-table th { text-align: left; font-size: 11px; color: #5a6e8a; text-transform: uppercase; letter-spacing: 0.8px; padding: 8px 12px; border-bottom: 1px solid #1e2a42; }
+  .schema-table td { font-size: 12px; padding: 7px 12px; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .schema-table td:first-child { color: #a0c0e0; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; }
+  .schema-table td:nth-child(2) { color: #e09050; font-size: 11px; }
+  .schema-table td:nth-child(3) { color: #6b7d96; }
+  .pk { color: #ffd43b !important; font-weight: 600; }
+
+  /* Roadmap */
+  .roadmap { padding: 30px; }
+  .week { margin-bottom: 20px; }
+  .week-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .week-badge { font-size: 11px; font-weight: 600; padding: 4px 12px; border-radius: 4px; color: #fff; }
+  .week-title { font-size: 14px; font-weight: 600; color: #e0e8f0; }
+  .week-tasks { margin-left: 20px; }
+  .week-tasks li { font-size: 12px; color: #7b8ca8; padding: 3px 0 3px 16px; position: relative; list-style: none; }
+  .week-tasks li::before { content: ''; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 2px; background: #3a5080; }
+
+  /* Detail modal */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 100; backdrop-filter: blur(3px); }
+  .modal-bg.show { display: flex; align-items: center; justify-content: center; }
+  .modal { background: #141827; border: 1px solid #2a3555; border-radius: 14px; padding: 28px; max-width: 520px; width: 90%; max-height: 75vh; overflow-y: auto; position: relative; }
+  .modal h2 { font-size: 18px; color: #fff; margin-bottom: 12px; }
+  .modal p { font-size: 13px; color: #7b8ca8; line-height: 1.7; margin-bottom: 10px; }
+  .modal ul { list-style: none; padding: 0; }
+  .modal li { font-size: 12px; color: #7b8ca8; padding: 5px 0 5px 18px; position: relative; }
+  .modal li::before { content: ''; position: absolute; left: 0; top: 11px; width: 7px; height: 7px; border-radius: 2px; background: #3a5080; }
+  .modal-close { position: absolute; top: 12px; right: 16px; background: none; border: none; color: #5a6e8a; font-size: 22px; cursor: pointer; }
+  .modal-close:hover { color: #fff; }
+
+  @media (max-width: 700px) {
+    .nodes-row { flex-direction: column; }
+    .node { max-width: 100%; }
+    .stack-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Escheatment Platform — MVP Architecture</h1>
+  <div class="subtitle">Proof of Concept: React + Spring Boot + H2 | CA, TX, IL data pipeline</div>
+  <div class="badge">Local Development — No Cloud Dependencies</div>
+</div>
+
+<div class="canvas">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('arch')">Architecture</div>
+    <div class="tab" onclick="switchTab('flow')">Data Flow</div>
+    <div class="tab" onclick="switchTab('stack')">Tech Stack</div>
+    <div class="tab" onclick="switchTab('schema')">DB Schema</div>
+    <div class="tab" onclick="switchTab('roadmap')">Build Plan</div>
+  </div>
+
+  <!-- ARCHITECTURE TAB -->
+  <div class="tab-content active" id="tab-arch">
+    <div class="arch-container">
+
+      <!-- Data Sources -->
+      <div class="lane lane-data">
+        <div class="lane-label">External Data Sources (3 States)</div>
+        <div class="nodes-row">
+          <div class="node" onclick="modal('ca')">
+            <div class="node-icon">🐻</div>
+            <div class="node-name">California</div>
+            <div class="node-desc">State Controller's Office — bulk CSV downloads available</div>
+            <div class="node-tech tech-python">CSV / Scraper</div>
+          </div>
+          <div class="node" onclick="modal('tx')">
+            <div class="node-icon">⭐</div>
+            <div class="node-name">Texas</div>
+            <div class="node-desc">TX Comptroller — structured data portal</div>
+            <div class="node-tech tech-python">CSV / API</div>
+          </div>
+          <div class="node" onclick="modal('il')">
+            <div class="node-icon">🏙️</div>
+            <div class="node-name">Illinois</div>
+            <div class="node-desc">IL Treasurer — open data downloads</div>
+            <div class="node-tech tech-python">CSV / Scraper</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow"><div class="flow-group">
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">download / scrape</div></div>
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">parse CSV</div></div>
+      </div></div>
+
+      <!-- Ingestion Pipeline -->
+      <div class="lane lane-pipeline">
+        <div class="lane-label">Ingestion &amp; ETL Pipeline</div>
+        <div class="nodes-row">
+          <div class="node" onclick="modal('adapters')">
+            <div class="node-icon">🔌</div>
+            <div class="node-name">State Adapters</div>
+            <div class="node-desc">Per-state connector classes with shared interface</div>
+            <div class="node-tech tech-java">Spring Batch</div>
+          </div>
+          <div class="node" onclick="modal('normalizer')">
+            <div class="node-icon">🔄</div>
+            <div class="node-name">Data Normalizer</div>
+            <div class="node-desc">Name/address cleanup, schema mapping, dedup</div>
+            <div class="node-tech tech-java">Spring Boot</div>
+          </div>
+          <div class="node" onclick="modal('scheduler')">
+            <div class="node-icon">⏰</div>
+            <div class="node-name">Scheduler</div>
+            <div class="node-desc">Cron-based refresh triggers</div>
+            <div class="node-tech tech-java">@Scheduled</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow"><div class="flow-group">
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">normalized records</div></div>
+      </div></div>
+
+      <!-- Storage -->
+      <div class="lane lane-storage">
+        <div class="lane-label">Data Storage (Embedded)</div>
+        <div class="nodes-row">
+          <div class="node" onclick="modal('h2')">
+            <div class="node-icon">🗄️</div>
+            <div class="node-name">H2 Database</div>
+            <div class="node-desc">File-mode for persistence, in-memory for tests</div>
+            <div class="node-tech tech-h2">H2 + JPA/Hibernate</div>
+          </div>
+          <div class="node" onclick="modal('files')">
+            <div class="node-icon">📁</div>
+            <div class="node-name">Local File Storage</div>
+            <div class="node-desc">Raw CSVs, generated claim forms, logs</div>
+            <div class="node-tech tech-java">java.nio.file</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow"><div class="flow-group">
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">JPA / JDBC</div></div>
+      </div></div>
+
+      <!-- API Layer -->
+      <div class="lane lane-api">
+        <div class="lane-label">API Layer (Spring Boot)</div>
+        <div class="nodes-row">
+          <div class="node" onclick="modal('search-api')">
+            <div class="node-icon">🔍</div>
+            <div class="node-name">Search API</div>
+            <div class="node-desc">Name search with exact + fuzzy matching</div>
+            <div class="node-tech tech-java">REST Controller</div>
+          </div>
+          <div class="node" onclick="modal('ingestion-api')">
+            <div class="node-icon">📥</div>
+            <div class="node-name">Ingestion API</div>
+            <div class="node-desc">Trigger imports, view job status</div>
+            <div class="node-tech tech-java">REST Controller</div>
+          </div>
+          <div class="node" onclick="modal('matching')">
+            <div class="node-icon">🧠</div>
+            <div class="node-name">Matching Engine</div>
+            <div class="node-desc">Fuzzy name matching, entity resolution</div>
+            <div class="node-tech tech-java">Service Layer</div>
+          </div>
+          <div class="node" onclick="modal('stats-api')">
+            <div class="node-icon">📊</div>
+            <div class="node-name">Stats API</div>
+            <div class="node-desc">Record counts, state coverage, data freshness</div>
+            <div class="node-tech tech-java">REST Controller</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow"><div class="flow-group">
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">JSON / REST</div></div>
+      </div></div>
+
+      <!-- Frontend -->
+      <div class="lane lane-frontend">
+        <div class="lane-label">Frontend (React)</div>
+        <div class="nodes-row">
+          <div class="node" onclick="modal('search-ui')">
+            <div class="node-icon">🏠</div>
+            <div class="node-name">Search Page</div>
+            <div class="node-desc">Name input, state filter, search button</div>
+            <div class="node-tech tech-react">React + Vite</div>
+          </div>
+          <div class="node" onclick="modal('results-ui')">
+            <div class="node-icon">📋</div>
+            <div class="node-name">Results Page</div>
+            <div class="node-desc">Match list with amounts, property types, state links</div>
+            <div class="node-tech tech-react">React + Vite</div>
+          </div>
+          <div class="node" onclick="modal('admin-ui')">
+            <div class="node-icon">⚙️</div>
+            <div class="node-name">Admin Dashboard</div>
+            <div class="node-desc">Ingestion status, record counts, data health</div>
+            <div class="node-tech tech-react">React + Vite</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flow"><div class="flow-group">
+        <div class="flow-down"><div class="flow-line"></div><div class="flow-tip"></div><div class="flow-text">HTTP</div></div>
+      </div></div>
+
+      <!-- Users -->
+      <div style="text-align:center; padding: 8px 0;">
+        <span style="font-size: 28px;">👤</span>
+        <div style="font-size: 11px; color: #5a6e8a; margin-top: 2px;">Users (localhost:3000)</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- DATA FLOW TAB -->
+  <div class="tab-content" id="tab-flow">
+    <div class="arch-container dataflow">
+
+      <div class="phase">
+        <div class="phase-header">
+          <div class="phase-num" style="background:#7c5cbf;">1</div>
+          <div class="phase-title">Data Acquisition</div>
+        </div>
+        <div class="phase-body">
+          State adapters download raw data files from CA, TX, and IL portals. Each adapter implements a common <code>StateAdapter</code> interface with methods like <code>fetchRawData()</code> and <code>getUpdateSchedule()</code>. Raw files are saved locally before processing.
+          <ul class="detail-list">
+            <li><strong>California:</strong> CSV bulk download from sco.ca.gov — ~15M records</li>
+            <li><strong>Texas:</strong> Structured data from claimittexas.org — ~8M records</li>
+            <li><strong>Illinois:</strong> CSV from icash.illinoistreasurer.gov — ~6M records</li>
+          </ul>
+        </div>
+      </div>
+      <div class="phase-connector"></div>
+
+      <div class="phase">
+        <div class="phase-header">
+          <div class="phase-num" style="background:#2d6bc4;">2</div>
+          <div class="phase-title">Normalization &amp; Deduplication</div>
+        </div>
+        <div class="phase-body">
+          Spring Batch jobs process each state's raw data through a pipeline: parse CSV rows, normalize names (uppercase → title case, handle suffixes), standardize addresses, map to unified <code>UnclaimedPropertyRecord</code> schema, and deduplicate within each state.
+          <ul class="detail-list">
+            <li><strong>Name normalization:</strong> "JOHN A SMITH JR" → "John A. Smith Jr."</li>
+            <li><strong>Address standardization:</strong> Abbreviation expansion, ZIP+4 normalization</li>
+            <li><strong>Property type mapping:</strong> Each state's codes → unified enum (BANK, INSURANCE, PAYROLL, STOCK, UTILITY, OTHER)</li>
+            <li><strong>Dedup strategy:</strong> Hash on (normalized_name + normalized_address + property_type + state)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="phase-connector"></div>
+
+      <div class="phase">
+        <div class="phase-header">
+          <div class="phase-num" style="background:#1a9060;">3</div>
+          <div class="phase-title">Storage in H2</div>
+        </div>
+        <div class="phase-body">
+          Normalized records are batch-inserted into H2 (file mode at <code>./data/escheatment.mv.db</code>). JPA entities with appropriate indexes enable efficient querying. H2's full-text search capabilities are used for basic text matching.
+          <ul class="detail-list">
+            <li><strong>Batch size:</strong> 1000 records per flush for performance</li>
+            <li><strong>Indexes:</strong> Composite index on (last_name, first_name, state), index on source_state</li>
+            <li><strong>Full-text:</strong> H2's built-in Lucene integration for fuzzy search</li>
+            <li><strong>Test mode:</strong> In-memory H2 for unit/integration tests</li>
+          </ul>
+        </div>
+      </div>
+      <div class="phase-connector"></div>
+
+      <div class="phase">
+        <div class="phase-header">
+          <div class="phase-num" style="background:#c87832;">4</div>
+          <div class="phase-title">Fuzzy Matching Engine</div>
+        </div>
+        <div class="phase-body">
+          The matching engine is the core "secret sauce." It processes search queries through multiple stages to find relevant matches even with name variations and typos.
+          <ul class="detail-list">
+            <li><strong>Stage 1 — Exact:</strong> Direct name match (fastest, highest confidence)</li>
+            <li><strong>Stage 2 — Normalized:</strong> Case-insensitive, whitespace-normalized match</li>
+            <li><strong>Stage 3 — Fuzzy:</strong> Jaro-Winkler distance (threshold &gt; 0.85) using Apache Commons Text</li>
+            <li><strong>Stage 4 — Phonetic:</strong> Soundex / Metaphone matching for spelling variations</li>
+            <li><strong>Scoring:</strong> Each match gets a confidence score (0-100) combining name + address signals</li>
+          </ul>
+        </div>
+      </div>
+      <div class="phase-connector"></div>
+
+      <div class="phase">
+        <div class="phase-header">
+          <div class="phase-num" style="background:#4090d8;">5</div>
+          <div class="phase-title">API &amp; Presentation</div>
+        </div>
+        <div class="phase-body">
+          Spring Boot REST endpoints serve search results to the React frontend. Responses include match confidence scores, property details, and links to the official state claim portals.
+          <ul class="detail-list">
+            <li><code>GET /api/search?name=John+Smith&state=CA</code> — basic search</li>
+            <li><code>GET /api/search/fuzzy?name=Jon+Smyth</code> — fuzzy matching enabled</li>
+            <li><code>GET /api/stats</code> — record counts, data freshness per state</li>
+            <li><code>POST /api/admin/ingest/{state}</code> — trigger state data refresh</li>
+          </ul>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- TECH STACK TAB -->
+  <div class="tab-content" id="tab-stack">
+    <div class="arch-container">
+      <div class="stack-grid">
+
+        <div class="stack-card c-java">
+          <h3>Backend Framework</h3>
+          <div class="tech-badge tech-java">Spring Boot 3.x</div>
+          <p>Java 17+ with Spring Boot for the REST API, batch processing, and scheduling.</p>
+          <ul>
+            <li>Spring Web (REST controllers)</li>
+            <li>Spring Data JPA (database access)</li>
+            <li>Spring Batch (ETL pipeline)</li>
+            <li>Spring Scheduler (@Scheduled cron jobs)</li>
+            <li>Spring Boot DevTools (hot reload)</li>
+          </ul>
+        </div>
+
+        <div class="stack-card c-data">
+          <h3>Database</h3>
+          <div class="tech-badge tech-h2">H2 (Embedded)</div>
+          <p>File-based mode for development persistence, in-memory for tests. Zero configuration required.</p>
+          <ul>
+            <li>File mode: ./data/escheatment.mv.db</li>
+            <li>H2 Console for debugging (localhost:8080/h2-console)</li>
+            <li>Built-in full-text search (Lucene)</li>
+            <li>Easy migration to PostgreSQL later</li>
+          </ul>
+        </div>
+
+        <div class="stack-card c-react">
+          <h3>Frontend</h3>
+          <div class="tech-badge tech-react">React 18 + Vite</div>
+          <p>Modern React with Vite for fast dev experience. Ready for React Native migration.</p>
+          <ul>
+            <li>React Router for navigation</li>
+            <li>Axios for API calls</li>
+            <li>Tailwind CSS for styling</li>
+            <li>React Query for data fetching/caching</li>
+            <li>Shared logic extractable for React Native</li>
+          </ul>
+        </div>
+
+        <div class="stack-card c-java">
+          <h3>Matching Library</h3>
+          <div class="tech-badge tech-java">Apache Commons Text</div>
+          <p>Battle-tested string similarity algorithms for the fuzzy matching engine.</p>
+          <ul>
+            <li>JaroWinklerSimilarity (primary)</li>
+            <li>LevenshteinDistance (secondary)</li>
+            <li>SoundexEncoder (phonetic)</li>
+            <li>MetaphoneEncoder (phonetic alt)</li>
+          </ul>
+        </div>
+
+        <div class="stack-card c-data">
+          <h3>Data Processing</h3>
+          <div class="tech-badge tech-java">OpenCSV + Jackson</div>
+          <p>CSV parsing and JSON serialization for data ingestion and API responses.</p>
+          <ul>
+            <li>OpenCSV for state CSV file parsing</li>
+            <li>Jackson for JSON (API layer)</li>
+            <li>Apache PDFBox (if parsing PDF reports)</li>
+            <li>Jsoup (if HTML scraping needed)</li>
+          </ul>
+        </div>
+
+        <div class="stack-card c-infra">
+          <h3>Dev Infrastructure</h3>
+          <div class="tech-badge" style="color:#a080d0; background:rgba(160,128,208,0.1);">Local Dev</div>
+          <p>Everything runs on localhost — no cloud accounts or Docker required for MVP.</p>
+          <ul>
+            <li>Backend: localhost:8080 (Spring Boot)</li>
+            <li>Frontend: localhost:3000 (Vite dev server)</li>
+            <li>DB console: localhost:8080/h2-console</li>
+            <li>Maven or Gradle for builds</li>
+            <li>Git for version control</li>
+          </ul>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- DB SCHEMA TAB -->
+  <div class="tab-content" id="tab-schema">
+    <div class="arch-container schema-section">
+
+      <table class="schema-table">
+        <caption>unclaimed_property_records</caption>
+        <thead><tr><th>Column</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="pk">id</td><td>BIGINT (PK)</td><td>Auto-generated primary key</td></tr>
+          <tr><td>first_name</td><td>VARCHAR(100)</td><td>Normalized first name</td></tr>
+          <tr><td>middle_name</td><td>VARCHAR(100)</td><td>Middle name or initial</td></tr>
+          <tr><td>last_name</td><td>VARCHAR(100)</td><td>Normalized last name</td></tr>
+          <tr><td>suffix</td><td>VARCHAR(10)</td><td>Jr., Sr., III, etc.</td></tr>
+          <tr><td>full_name_raw</td><td>VARCHAR(255)</td><td>Original unmodified name from source</td></tr>
+          <tr><td>address_line1</td><td>VARCHAR(255)</td><td>Street address</td></tr>
+          <tr><td>address_line2</td><td>VARCHAR(255)</td><td>Apt/Suite/Unit</td></tr>
+          <tr><td>city</td><td>VARCHAR(100)</td><td>City name</td></tr>
+          <tr><td>state</td><td>VARCHAR(2)</td><td>State code (2-letter)</td></tr>
+          <tr><td>zip_code</td><td>VARCHAR(10)</td><td>ZIP or ZIP+4</td></tr>
+          <tr><td>property_type</td><td>VARCHAR(50)</td><td>Enum: BANK, INSURANCE, PAYROLL, STOCK, UTILITY, OTHER</td></tr>
+          <tr><td>reported_amount</td><td>DECIMAL(12,2)</td><td>Dollar amount (nullable — not all states report)</td></tr>
+          <tr><td>holder_name</td><td>VARCHAR(255)</td><td>Company that reported the property</td></tr>
+          <tr><td>source_state</td><td>VARCHAR(2)</td><td>Which state database this came from</td></tr>
+          <tr><td>source_record_id</td><td>VARCHAR(100)</td><td>Original record ID from state</td></tr>
+          <tr><td>claim_url</td><td>TEXT</td><td>Link to state's official claim page</td></tr>
+          <tr><td>ingested_at</td><td>TIMESTAMP</td><td>When this record was imported</td></tr>
+          <tr><td>updated_at</td><td>TIMESTAMP</td><td>Last modification time</td></tr>
+          <tr><td>dedup_hash</td><td>VARCHAR(64)</td><td>SHA-256 hash for deduplication</td></tr>
+        </tbody>
+      </table>
+
+      <table class="schema-table">
+        <caption>ingestion_jobs</caption>
+        <thead><tr><th>Column</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="pk">id</td><td>BIGINT (PK)</td><td>Auto-generated primary key</td></tr>
+          <tr><td>state_code</td><td>VARCHAR(2)</td><td>State being ingested</td></tr>
+          <tr><td>status</td><td>VARCHAR(20)</td><td>PENDING, RUNNING, COMPLETED, FAILED</td></tr>
+          <tr><td>records_processed</td><td>BIGINT</td><td>Number of records processed</td></tr>
+          <tr><td>records_inserted</td><td>BIGINT</td><td>New records added</td></tr>
+          <tr><td>records_updated</td><td>BIGINT</td><td>Existing records updated</td></tr>
+          <tr><td>records_skipped</td><td>BIGINT</td><td>Duplicates or invalid records</td></tr>
+          <tr><td>error_message</td><td>TEXT</td><td>Error details if failed</td></tr>
+          <tr><td>started_at</td><td>TIMESTAMP</td><td>Job start time</td></tr>
+          <tr><td>completed_at</td><td>TIMESTAMP</td><td>Job completion time</td></tr>
+        </tbody>
+      </table>
+
+      <table class="schema-table">
+        <caption>state_configurations</caption>
+        <thead><tr><th>Column</th><th>Type</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td class="pk">state_code</td><td>VARCHAR(2) (PK)</td><td>State identifier</td></tr>
+          <tr><td>state_name</td><td>VARCHAR(50)</td><td>Full state name</td></tr>
+          <tr><td>data_source_url</td><td>TEXT</td><td>URL to download/scrape data</td></tr>
+          <tr><td>data_format</td><td>VARCHAR(20)</td><td>CSV, HTML, API, PDF</td></tr>
+          <tr><td>adapter_class</td><td>VARCHAR(100)</td><td>Fully qualified Java class name</td></tr>
+          <tr><td>update_frequency</td><td>VARCHAR(20)</td><td>DAILY, WEEKLY, MONTHLY, QUARTERLY</td></tr>
+          <tr><td>last_ingestion_at</td><td>TIMESTAMP</td><td>Last successful data refresh</td></tr>
+          <tr><td>total_records</td><td>BIGINT</td><td>Current record count for this state</td></tr>
+          <tr><td>is_active</td><td>BOOLEAN</td><td>Whether ingestion is enabled</td></tr>
+          <tr><td>claim_base_url</td><td>TEXT</td><td>Base URL for state claim portal</td></tr>
+        </tbody>
+      </table>
+
+    </div>
+  </div>
+
+  <!-- ROADMAP TAB -->
+  <div class="tab-content" id="tab-roadmap">
+    <div class="arch-container roadmap">
+
+      <div class="week">
+        <div class="week-header">
+          <div class="week-badge" style="background:#7c5cbf;">Week 1–2</div>
+          <div class="week-title">Foundation &amp; First State</div>
+        </div>
+        <ul class="week-tasks">
+          <li>Initialize Spring Boot project with H2, JPA, Spring Batch, Web</li>
+          <li>Define JPA entities and database schema (H2 file mode)</li>
+          <li>Build California adapter — download and parse CSV bulk data</li>
+          <li>Implement basic normalization pipeline (name cleanup, address standardization)</li>
+          <li>Create search API endpoint with exact name matching</li>
+          <li>Scaffold React app with Vite — search page with results display</li>
+          <li>Verify end-to-end: ingest CA data → search by name → display results</li>
+        </ul>
+      </div>
+
+      <div class="week">
+        <div class="week-header">
+          <div class="week-badge" style="background:#2d6bc4;">Week 3–4</div>
+          <div class="week-title">Fuzzy Matching &amp; More States</div>
+        </div>
+        <ul class="week-tasks">
+          <li>Integrate Apache Commons Text for Jaro-Winkler fuzzy matching</li>
+          <li>Add phonetic matching (Soundex/Metaphone) as fallback layer</li>
+          <li>Build confidence scoring system (0–100 per match)</li>
+          <li>Add Texas and Illinois adapters (extend StateAdapter interface)</li>
+          <li>Implement deduplication logic (cross-state same-person detection)</li>
+          <li>Add admin dashboard page — ingestion status, record counts per state</li>
+          <li>Performance testing with ~30M combined records</li>
+        </ul>
+      </div>
+
+      <div class="week">
+        <div class="week-header">
+          <div class="week-badge" style="background:#1a9060;">Week 5–6</div>
+          <div class="week-title">Polish &amp; Proof of Concept Demo</div>
+        </div>
+        <ul class="week-tasks">
+          <li>Add advanced search filters (state, property type, amount range)</li>
+          <li>Improve results UI — sortable columns, pagination, match highlighting</li>
+          <li>Add entity resolution view (same person across multiple states)</li>
+          <li>Build stats API — coverage metrics, data freshness indicators</li>
+          <li>Create ingestion scheduler (Spring @Scheduled cron triggers)</li>
+          <li>Documentation: API docs, README, architecture decision records</li>
+          <li>Demo-ready: end-to-end search + matching across 3 states</li>
+        </ul>
+      </div>
+
+      <div class="week">
+        <div class="week-header">
+          <div class="week-badge" style="background:#c87832;">Future</div>
+          <div class="week-title">Post-MVP: Scale &amp; Monetize</div>
+        </div>
+        <ul class="week-tasks">
+          <li>Migrate H2 → PostgreSQL (with pg_trgm for native fuzzy search)</li>
+          <li>Add OpenSearch/Elasticsearch for production-grade search</li>
+          <li>Deploy to AWS (ECS + RDS + CloudFront)</li>
+          <li>Add remaining 47 states + DC</li>
+          <li>User accounts, saved searches, "Money Watcher" notifications</li>
+          <li>Claim filing assistance workflow</li>
+          <li>React Native mobile app (shared business logic)</li>
+          <li>B2B API tier with API key management</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- Modal -->
+<div class="modal-bg" id="modalBg" onclick="closeModal(event)">
+  <div class="modal" onclick="event.stopPropagation()">
+    <button class="modal-close" onclick="closeModal()">&times;</button>
+    <h2 id="modalTitle"></h2>
+    <div id="modalContent"></div>
+  </div>
+</div>
+
+<script>
+function switchTab(id) {
+  document.querySelectorAll('.tab').forEach((t, i) => {
+    const tabs = ['arch','flow','stack','schema','roadmap'];
+    t.classList.toggle('active', tabs[i] === id);
+  });
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+}
+
+const modals = {
+  ca: { title: 'California State Adapter', content: '<p>California has one of the best unclaimed property datasets in the country — the State Controller\'s Office provides bulk CSV downloads.</p><ul><li><strong>Source:</strong> sco.ca.gov/upd_msg.html</li><li><strong>Format:</strong> CSV with headers (name, address, city, state, zip, amount, property type)</li><li><strong>Volume:</strong> ~15 million records</li><li><strong>Update cadence:</strong> Quarterly</li><li><strong>Implementation:</strong> HTTP download + OpenCSV parsing</li><li><strong>Notes:</strong> Amounts are reliably reported; good data quality overall</li></ul>' },
+  tx: { title: 'Texas State Adapter', content: '<p>Texas Comptroller provides structured unclaimed property data through their ClaimItTexas portal.</p><ul><li><strong>Source:</strong> claimittexas.org</li><li><strong>Format:</strong> Structured search + data export capabilities</li><li><strong>Volume:</strong> ~8 million records</li><li><strong>Update cadence:</strong> Monthly</li><li><strong>Implementation:</strong> Web scraping or data portal download</li><li><strong>Notes:</strong> Good property type categorization; address data can be sparse</li></ul>' },
+  il: { title: 'Illinois State Adapter', content: '<p>Illinois Treasurer\'s I-Cash system provides downloadable unclaimed property data.</p><ul><li><strong>Source:</strong> icash.illinoistreasurer.gov</li><li><strong>Format:</strong> CSV downloads available</li><li><strong>Volume:</strong> ~6 million records</li><li><strong>Update cadence:</strong> Quarterly</li><li><strong>Implementation:</strong> CSV download + parsing</li><li><strong>Notes:</strong> Good coverage but amounts not always reported</li></ul>' },
+  adapters: { title: 'State Adapter Pattern', content: '<p>Each state gets its own adapter implementing a common interface. This makes adding new states straightforward.</p><ul><li><strong>Interface:</strong> StateAdapter with fetchRawData(), parseRecords(), getStateCode(), getUpdateSchedule()</li><li><strong>Registry:</strong> Spring-managed beans discovered via @Component scanning</li><li><strong>Error handling:</strong> Per-state retry logic, failure isolation (one state failing doesn\'t block others)</li><li><strong>Configuration:</strong> State-specific settings in state_configurations table</li></ul>' },
+  normalizer: { title: 'Data Normalizer', content: '<p>Transforms raw state data into the unified schema. This is where data quality is enforced.</p><ul><li><strong>Name processing:</strong> Uppercase → title case, split first/middle/last, detect suffixes</li><li><strong>Address cleanup:</strong> Expand abbreviations (St→Street, Ave→Avenue), normalize ZIP codes</li><li><strong>Property type mapping:</strong> Each state uses different codes — mapped to unified enum</li><li><strong>Dedup hash:</strong> SHA-256 of (normalized_name + normalized_address + type + state)</li><li><strong>Validation:</strong> Reject records missing required fields (name + state minimum)</li></ul>' },
+  scheduler: { title: 'Ingestion Scheduler', content: '<p>Spring\'s @Scheduled annotation drives periodic data refresh.</p><ul><li><strong>MVP approach:</strong> Manual trigger via admin API + optional cron</li><li><strong>Cron config:</strong> Per-state cron expressions in state_configurations table</li><li><strong>Logging:</strong> All jobs logged to ingestion_jobs table</li><li><strong>Concurrency:</strong> One state at a time to keep H2 write load manageable</li></ul>' },
+  h2: { title: 'H2 Database (Embedded)', content: '<p>H2 in file mode provides zero-config persistence that\'s perfect for MVP development.</p><ul><li><strong>File location:</strong> ./data/escheatment.mv.db</li><li><strong>Connection:</strong> jdbc:h2:file:./data/escheatment</li><li><strong>Console:</strong> Enabled at /h2-console for debugging</li><li><strong>Full-text search:</strong> H2 Lucene integration for basic fuzzy matching</li><li><strong>Migration path:</strong> JPA entities + Flyway = painless switch to PostgreSQL</li><li><strong>Capacity:</strong> Handles ~30M records comfortably for MVP</li></ul>' },
+  files: { title: 'Local File Storage', content: '<p>Raw downloaded files and generated outputs stored on local filesystem.</p><ul><li><strong>Structure:</strong> ./data/raw/{state}/{date}/ for source files</li><li><strong>Logs:</strong> ./data/logs/ for ingestion job logs</li><li><strong>Generated:</strong> ./data/output/ for any generated reports or exports</li><li><strong>Migration:</strong> Easily swapped to S3 when moving to cloud</li></ul>' },
+  'search-api': { title: 'Search API', content: '<p>Core REST endpoint for searching unclaimed property records.</p><ul><li><strong>GET /api/search?name={name}&state={state}</strong> — basic exact search</li><li><strong>GET /api/search/fuzzy?name={name}&threshold=0.85</strong> — fuzzy matching</li><li><strong>Response:</strong> List of matches with confidence scores, amounts, claim URLs</li><li><strong>Pagination:</strong> Cursor-based for large result sets</li><li><strong>CORS:</strong> Configured for localhost:3000 (React dev server)</li></ul>' },
+  'ingestion-api': { title: 'Ingestion Admin API', content: '<p>Endpoints to manage the data pipeline.</p><ul><li><strong>POST /api/admin/ingest/{state}</strong> — trigger immediate ingestion for a state</li><li><strong>GET /api/admin/jobs</strong> — list recent ingestion jobs with status</li><li><strong>GET /api/admin/jobs/{id}</strong> — detailed job info (records processed, errors)</li><li><strong>Security:</strong> Basic auth or API key for MVP (upgrade to Cognito later)</li></ul>' },
+  matching: { title: 'Matching Engine', content: '<p>The core intelligence of the platform — this is what makes search actually useful.</p><ul><li><strong>Pipeline:</strong> Exact → Normalized → Fuzzy → Phonetic</li><li><strong>Algorithms:</strong> Jaro-Winkler (primary), Levenshtein (secondary), Soundex/Metaphone (phonetic)</li><li><strong>Scoring:</strong> Weighted combination: name similarity (60%) + address match (30%) + state match (10%)</li><li><strong>Performance:</strong> In-memory candidate filtering → detailed scoring on top matches</li><li><strong>Tuning:</strong> Configurable thresholds per matching stage</li></ul>' },
+  'stats-api': { title: 'Stats API', content: '<p>Provides visibility into data coverage and pipeline health.</p><ul><li><strong>GET /api/stats</strong> — total records, per-state counts, last update times</li><li><strong>GET /api/stats/coverage</strong> — percentage of states with data, data freshness</li><li><strong>Use case:</strong> Powers the admin dashboard and builds trust with users</li></ul>' },
+  'search-ui': { title: 'Search Page (React)', content: '<p>The landing page — optimized for simplicity and conversion.</p><ul><li><strong>Components:</strong> SearchBar, StateFilter (optional), SearchButton</li><li><strong>UX:</strong> Single input field with "Search your name" placeholder</li><li><strong>Behavior:</strong> Debounced input, loading state, error handling</li><li><strong>Mobile-ready:</strong> Responsive layout (will port to React Native)</li></ul>' },
+  'results-ui': { title: 'Results Page (React)', content: '<p>Displays matching unclaimed property records with actionable details.</p><ul><li><strong>Components:</strong> ResultCard, ConfidenceBadge, ClaimButton, Pagination</li><li><strong>Fields shown:</strong> Name, state, property type, amount (if available), confidence score</li><li><strong>Actions:</strong> "Claim This" links to official state portal</li><li><strong>Sorting:</strong> By confidence score, amount, state</li></ul>' },
+  'admin-ui': { title: 'Admin Dashboard (React)', content: '<p>Internal dashboard for monitoring the data pipeline.</p><ul><li><strong>Widgets:</strong> Total records counter, per-state record counts, ingestion job history</li><li><strong>Actions:</strong> Trigger ingestion for a specific state, view job details</li><li><strong>Data freshness:</strong> Visual indicators for when each state was last updated</li><li><strong>Purpose:</strong> Operational visibility during development and demos</li></ul>' }
+};
+
+function modal(id) {
+  const m = modals[id];
+  if (!m) return;
+  document.getElementById('modalTitle').textContent = m.title;
+  document.getElementById('modalContent').innerHTML = m.content;
+  document.getElementById('modalBg').classList.add('show');
+}
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('modalBg')) return;
+  document.getElementById('modalBg').classList.remove('show');
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+</script>
+
+</body>
+</html>

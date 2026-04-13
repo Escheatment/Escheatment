@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Escheatment Platform - AWS System Architecture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; background: #0a0e27; color: #e0e6ed; overflow-x: hidden; }
+
+  .header { text-align: center; padding: 40px 20px 20px; }
+  .header h1 { font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -0.5px; }
+  .header p { font-size: 14px; color: #7b8ca8; margin-top: 6px; }
+
+  .legend { display: flex; justify-content: center; gap: 24px; padding: 12px 20px 30px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8899b0; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 3px; }
+
+  .canvas { position: relative; max-width: 1200px; margin: 0 auto; padding: 0 20px 60px; }
+
+  /* Swim lanes */
+  .lane { position: relative; margin-bottom: 16px; border-radius: 12px; padding: 20px; min-height: 140px; }
+  .lane-label { position: absolute; top: 14px; left: 18px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.2px; opacity: 0.7; }
+
+  .lane-sources { background: linear-gradient(135deg, #1a1533 0%, #1e1a3a 100%); border: 1px solid #2d2654; }
+  .lane-ingestion { background: linear-gradient(135deg, #131a2e 0%, #16203a 100%); border: 1px solid #1f3055; }
+  .lane-storage { background: linear-gradient(135deg, #0f1f1a 0%, #132a22 100%); border: 1px solid #1a4030; }
+  .lane-services { background: linear-gradient(135deg, #1a1520 0%, #251a30 100%); border: 1px solid #3a2555; }
+  .lane-frontend { background: linear-gradient(135deg, #1a1a10 0%, #28250f 100%); border: 1px solid #4a4020; }
+  .lane-monitoring { background: linear-gradient(135deg, #1a1015 0%, #2a1520 100%); border: 1px solid #451a2a; }
+
+  .nodes { display: flex; flex-wrap: wrap; gap: 12px; padding-top: 30px; justify-content: center; }
+
+  .node { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 14px 18px; min-width: 150px; max-width: 200px; text-align: center; cursor: default; transition: all 0.25s ease; position: relative; }
+  .node:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+
+  .node-icon { font-size: 28px; margin-bottom: 6px; }
+  .node-title { font-size: 13px; font-weight: 600; color: #fff; margin-bottom: 3px; }
+  .node-subtitle { font-size: 11px; color: #6b7d96; line-height: 1.4; }
+  .node-aws { font-size: 10px; font-weight: 500; color: #ff9900; margin-top: 6px; display: inline-block; background: rgba(255,153,0,0.1); padding: 2px 8px; border-radius: 4px; }
+
+  /* Flow arrows between lanes */
+  .flow-section { display: flex; justify-content: center; padding: 6px 0; }
+  .flow-arrow { display: flex; flex-direction: column; align-items: center; gap: 0; }
+  .flow-arrow .shaft { width: 2px; height: 20px; background: linear-gradient(to bottom, #3a5080, #5a70a0); }
+  .flow-arrow .head { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #5a70a0; }
+  .flow-label { font-size: 10px; color: #5a70a0; margin-top: 2px; letter-spacing: 0.5px; }
+  .flow-arrows-row { display: flex; gap: 80px; justify-content: center; align-items: flex-start; }
+
+  /* Detail panel */
+  .detail-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 100; backdrop-filter: blur(4px); }
+  .detail-overlay.active { display: flex; align-items: center; justify-content: center; }
+  .detail-panel { background: #141827; border: 1px solid #2a3555; border-radius: 16px; padding: 32px; max-width: 560px; width: 90%; max-height: 80vh; overflow-y: auto; position: relative; }
+  .detail-panel h2 { font-size: 20px; margin-bottom: 4px; }
+  .detail-panel .detail-aws { color: #ff9900; font-size: 13px; margin-bottom: 16px; }
+  .detail-panel p { font-size: 14px; color: #8899b0; line-height: 1.7; margin-bottom: 12px; }
+  .detail-panel ul { list-style: none; padding: 0; }
+  .detail-panel li { font-size: 13px; color: #8899b0; padding: 6px 0; padding-left: 20px; position: relative; line-height: 1.5; }
+  .detail-panel li::before { content: ''; position: absolute; left: 0; top: 13px; width: 8px; height: 8px; border-radius: 2px; background: #3a5080; }
+  .detail-close { position: absolute; top: 16px; right: 20px; background: none; border: none; color: #6b7d96; font-size: 24px; cursor: pointer; }
+  .detail-close:hover { color: #fff; }
+
+  /* Connections visual (simplified) */
+  .connections-note { text-align: center; padding: 10px; font-size: 11px; color: #3a5080; }
+
+  /* Section divider */
+  .section-title { text-align: center; padding: 24px 0 8px; }
+  .section-title span { font-size: 12px; font-weight: 600; color: #4a6090; text-transform: uppercase; letter-spacing: 2px; background: #0a0e27; padding: 0 16px; position: relative; }
+
+  @media (max-width: 768px) {
+    .nodes { gap: 8px; }
+    .node { min-width: 120px; padding: 10px 12px; }
+    .flow-arrows-row { gap: 30px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Escheatment Platform &mdash; AWS Architecture</h1>
+  <p>Full-stack system for unclaimed property aggregation, search, and recovery</p>
+</div>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#7c5cbf"></div> Data Sources</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2d6bc4"></div> Ingestion &amp; ETL</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#1a9060"></div> Storage</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#9050b0"></div> Application Services</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#b08820"></div> Frontend &amp; CDN</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#a03050"></div> Observability</div>
+</div>
+
+<div class="canvas">
+
+  <!-- LAYER 1: DATA SOURCES -->
+  <div class="lane lane-sources">
+    <div class="lane-label" style="color:#9070d0">External Data Sources</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('state-portals')">
+        <div class="node-icon">🏛️</div>
+        <div class="node-title">State Portals</div>
+        <div class="node-subtitle">50 state unclaimed property databases</div>
+      </div>
+      <div class="node" onclick="showDetail('open-data')">
+        <div class="node-icon">📊</div>
+        <div class="node-title">Open Data CSVs</div>
+        <div class="node-subtitle">CA, TX, IL, WA, CO bulk downloads</div>
+      </div>
+      <div class="node" onclick="showDetail('missing-money')">
+        <div class="node-icon">🔍</div>
+        <div class="node-title">MissingMoney.com</div>
+        <div class="node-subtitle">NAUPA multi-state aggregator</div>
+      </div>
+      <div class="node" onclick="showDetail('pdf-reports')">
+        <div class="node-icon">📄</div>
+        <div class="node-title">Annual Reports</div>
+        <div class="node-subtitle">Treasury / Comptroller PDFs</div>
+      </div>
+      <div class="node" onclick="showDetail('supplemental')">
+        <div class="node-icon">🏠</div>
+        <div class="node-title">Supplemental Data</div>
+        <div class="node-subtitle">Property, probate, obituary records</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-section">
+    <div class="flow-arrows-row">
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">scrape / download</div></div>
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">API / CSV</div></div>
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">PDF parse</div></div>
+    </div>
+  </div>
+
+  <!-- LAYER 2: INGESTION -->
+  <div class="lane lane-ingestion">
+    <div class="lane-label" style="color:#4488dd">Ingestion &amp; ETL Pipeline</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('scrapers')">
+        <div class="node-icon">🕷️</div>
+        <div class="node-title">State Scrapers</div>
+        <div class="node-subtitle">Per-state adapter classes with retry logic</div>
+        <div class="node-aws">AWS Lambda / ECS Tasks</div>
+      </div>
+      <div class="node" onclick="showDetail('scheduler')">
+        <div class="node-icon">⏰</div>
+        <div class="node-title">Scheduler</div>
+        <div class="node-subtitle">Cron-based ingestion orchestration</div>
+        <div class="node-aws">EventBridge</div>
+      </div>
+      <div class="node" onclick="showDetail('normalizer')">
+        <div class="node-icon">🔄</div>
+        <div class="node-title">Data Normalizer</div>
+        <div class="node-subtitle">Schema mapping, dedup, address standardization</div>
+        <div class="node-aws">AWS Step Functions</div>
+      </div>
+      <div class="node" onclick="showDetail('queue')">
+        <div class="node-icon">📬</div>
+        <div class="node-title">Message Queue</div>
+        <div class="node-subtitle">Decoupled ingestion pipeline</div>
+        <div class="node-aws">Amazon SQS</div>
+      </div>
+      <div class="node" onclick="showDetail('raw-storage')">
+        <div class="node-icon">🪣</div>
+        <div class="node-title">Raw Data Lake</div>
+        <div class="node-subtitle">Unprocessed source files archive</div>
+        <div class="node-aws">Amazon S3</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-section">
+    <div class="flow-arrows-row">
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">normalized records</div></div>
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">search index</div></div>
+    </div>
+  </div>
+
+  <!-- LAYER 3: STORAGE -->
+  <div class="lane lane-storage">
+    <div class="lane-label" style="color:#30b070">Data Storage &amp; Search</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('postgres')">
+        <div class="node-icon">🐘</div>
+        <div class="node-title">PostgreSQL</div>
+        <div class="node-subtitle">Primary datastore with pg_trgm fuzzy search</div>
+        <div class="node-aws">Amazon RDS</div>
+      </div>
+      <div class="node" onclick="showDetail('opensearch')">
+        <div class="node-icon">🔎</div>
+        <div class="node-title">OpenSearch</div>
+        <div class="node-subtitle">Full-text + fuzzy name matching engine</div>
+        <div class="node-aws">Amazon OpenSearch</div>
+      </div>
+      <div class="node" onclick="showDetail('cache')">
+        <div class="node-icon">⚡</div>
+        <div class="node-title">Cache Layer</div>
+        <div class="node-subtitle">Hot query results &amp; session data</div>
+        <div class="node-aws">Amazon ElastiCache (Redis)</div>
+      </div>
+      <div class="node" onclick="showDetail('s3-processed')">
+        <div class="node-icon">📁</div>
+        <div class="node-title">Processed Data</div>
+        <div class="node-subtitle">Claim documents, generated forms</div>
+        <div class="node-aws">Amazon S3</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-section">
+    <div class="flow-arrows-row">
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">JDBC / REST</div></div>
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">query</div></div>
+    </div>
+  </div>
+
+  <!-- LAYER 4: APPLICATION SERVICES -->
+  <div class="lane lane-services">
+    <div class="lane-label" style="color:#b070d0">Application Services (Spring Boot)</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('search-svc')">
+        <div class="node-icon">🔍</div>
+        <div class="node-title">Search Service</div>
+        <div class="node-subtitle">Name/entity matching, fuzzy search API</div>
+        <div class="node-aws">ECS Fargate</div>
+      </div>
+      <div class="node" onclick="showDetail('ingestion-svc')">
+        <div class="node-icon">📥</div>
+        <div class="node-title">Ingestion Service</div>
+        <div class="node-subtitle">State adapter orchestration, ETL control</div>
+        <div class="node-aws">ECS Fargate</div>
+      </div>
+      <div class="node" onclick="showDetail('user-svc')">
+        <div class="node-icon">👤</div>
+        <div class="node-title">User Service</div>
+        <div class="node-subtitle">Auth, profiles, saved searches, claims</div>
+        <div class="node-aws">ECS Fargate + Cognito</div>
+      </div>
+      <div class="node" onclick="showDetail('notification-svc')">
+        <div class="node-icon">🔔</div>
+        <div class="node-title">Notification Service</div>
+        <div class="node-subtitle">Email alerts, Money Watcher, digests</div>
+        <div class="node-aws">ECS + SES + SNS</div>
+      </div>
+      <div class="node" onclick="showDetail('claims-svc')">
+        <div class="node-icon">📋</div>
+        <div class="node-title">Claims Service</div>
+        <div class="node-subtitle">Form generation, status tracking, filing</div>
+        <div class="node-aws">ECS Fargate</div>
+      </div>
+      <div class="node" onclick="showDetail('api-gateway')">
+        <div class="node-icon">🚪</div>
+        <div class="node-title">API Gateway</div>
+        <div class="node-subtitle">Rate limiting, auth, routing</div>
+        <div class="node-aws">Amazon API Gateway</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-section">
+    <div class="flow-arrows-row">
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">REST API</div></div>
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">WebSocket</div></div>
+    </div>
+  </div>
+
+  <!-- LAYER 5: FRONTEND -->
+  <div class="lane lane-frontend">
+    <div class="lane-label" style="color:#d0a030">Frontend &amp; CDN</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('react-app')">
+        <div class="node-icon">⚛️</div>
+        <div class="node-title">React / Next.js App</div>
+        <div class="node-subtitle">Search UI, results, claim flow, dashboards</div>
+        <div class="node-aws">S3 + CloudFront</div>
+      </div>
+      <div class="node" onclick="showDetail('cdn')">
+        <div class="node-icon">🌐</div>
+        <div class="node-title">CDN / Edge</div>
+        <div class="node-subtitle">Global distribution, SSL, caching</div>
+        <div class="node-aws">CloudFront + ACM</div>
+      </div>
+      <div class="node" onclick="showDetail('dns')">
+        <div class="node-icon">🏷️</div>
+        <div class="node-title">DNS</div>
+        <div class="node-subtitle">Domain routing &amp; health checks</div>
+        <div class="node-aws">Route 53</div>
+      </div>
+      <div class="node" onclick="showDetail('waf')">
+        <div class="node-icon">🛡️</div>
+        <div class="node-title">WAF</div>
+        <div class="node-subtitle">Bot protection, rate limiting, DDoS</div>
+        <div class="node-aws">AWS WAF + Shield</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow-section">
+    <div class="flow-arrows-row">
+      <div class="flow-arrow"><div class="shaft"></div><div class="head"></div><div class="flow-label">HTTPS</div></div>
+    </div>
+  </div>
+
+  <!-- Users -->
+  <div style="text-align:center; padding: 10px;">
+    <div style="display:inline-flex; gap: 40px; align-items:center;">
+      <div style="text-align:center;"><div style="font-size:36px;">👤</div><div style="font-size:12px; color:#6b7d96;">Consumer Users</div></div>
+      <div style="text-align:center;"><div style="font-size:36px;">🏢</div><div style="font-size:12px; color:#6b7d96;">B2B / API Clients</div></div>
+      <div style="text-align:center;"><div style="font-size:36px;">📱</div><div style="font-size:12px; color:#6b7d96;">Mobile App</div></div>
+    </div>
+  </div>
+
+  <!-- CROSS-CUTTING: MONITORING -->
+  <div style="margin-top: 24px;"></div>
+  <div class="lane lane-monitoring">
+    <div class="lane-label" style="color:#d04060">Cross-Cutting: Observability &amp; Security</div>
+    <div class="nodes">
+      <div class="node" onclick="showDetail('cloudwatch')">
+        <div class="node-icon">📈</div>
+        <div class="node-title">Monitoring</div>
+        <div class="node-subtitle">Metrics, logs, alarms, dashboards</div>
+        <div class="node-aws">CloudWatch + X-Ray</div>
+      </div>
+      <div class="node" onclick="showDetail('secrets')">
+        <div class="node-icon">🔐</div>
+        <div class="node-title">Secrets &amp; Config</div>
+        <div class="node-subtitle">API keys, DB creds, state credentials</div>
+        <div class="node-aws">Secrets Manager + SSM</div>
+      </div>
+      <div class="node" onclick="showDetail('iam')">
+        <div class="node-icon">🛂</div>
+        <div class="node-title">IAM &amp; Security</div>
+        <div class="node-subtitle">Least-privilege roles, VPC isolation</div>
+        <div class="node-aws">IAM + VPC + Security Groups</div>
+      </div>
+      <div class="node" onclick="showDetail('cicd')">
+        <div class="node-icon">🚀</div>
+        <div class="node-title">CI/CD Pipeline</div>
+        <div class="node-subtitle">Build, test, deploy automation</div>
+        <div class="node-aws">CodePipeline + CodeBuild</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Detail overlay -->
+<div class="detail-overlay" id="detailOverlay" onclick="hideDetail(event)">
+  <div class="detail-panel" onclick="event.stopPropagation()">
+    <button class="detail-close" onclick="hideDetail()">&times;</button>
+    <h2 id="detailTitle"></h2>
+    <div class="detail-aws" id="detailAws"></div>
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<script>
+const details = {
+  'state-portals': {
+    title: 'State Unclaimed Property Portals',
+    aws: 'External — 50 state government websites',
+    content: `
+      <p>Every U.S. state maintains a legally mandated public database of unclaimed property. These are the primary data sources for the platform.</p>
+      <ul>
+        <li><strong>Coverage:</strong> Bank accounts, payroll checks, insurance payouts, utility deposits, stocks/dividends, tax refunds</li>
+        <li><strong>Format varies:</strong> HTML scraping, CSV downloads, limited APIs (rare)</li>
+        <li><strong>Update frequency:</strong> Most update quarterly or annually during reporting cycles</li>
+        <li><strong>Key states with bulk data:</strong> CA, TX, NY, FL, IL, WA, CO</li>
+        <li><strong>Challenge:</strong> Each state has different schemas, field names, and access patterns — requires per-state adapter</li>
+      </ul>
+    `
+  },
+  'open-data': {
+    title: 'Open Data CSV/Excel Downloads',
+    aws: 'External — State open data portals',
+    content: `
+      <p>Some states publish downloadable datasets in structured formats, making bulk ingestion much easier.</p>
+      <ul>
+        <li><strong>Best states:</strong> California, Texas, Illinois, Washington, Colorado</li>
+        <li><strong>Typical fields:</strong> Claimant name, last known address, property type, reported amount, holder name</li>
+        <li><strong>Format:</strong> CSV, Excel, sometimes JSON</li>
+        <li><strong>Strategy:</strong> Prioritize these states first for MVP — lowest engineering cost per record</li>
+      </ul>
+    `
+  },
+  'missing-money': {
+    title: 'MissingMoney.com (NAUPA)',
+    aws: 'External — Multi-state aggregator',
+    content: `
+      <p>Official multi-state search tool backed by participating states through the National Association of Unclaimed Property Administrators.</p>
+      <ul>
+        <li><strong>Useful for:</strong> Discovery and validation, not bulk ingestion</li>
+        <li><strong>Limitation:</strong> Web-based search only, no bulk API</li>
+        <li><strong>Strategy:</strong> Use for cross-referencing and filling gaps in direct state data</li>
+      </ul>
+    `
+  },
+  'pdf-reports': {
+    title: 'Annual Treasury/Comptroller Reports',
+    aws: 'External — State government publications',
+    content: `
+      <p>Most states publish yearly PDF reports with aggregate escheatment statistics.</p>
+      <ul>
+        <li><strong>Contains:</strong> Total escheated amounts, property category breakdowns, holder compliance stats, audit/enforcement data</li>
+        <li><strong>Use case:</strong> Market intelligence, trend analysis, compliance benchmarking</li>
+        <li><strong>Ingestion:</strong> PDF parsing via Apache PDFBox or Textract</li>
+      </ul>
+    `
+  },
+  'supplemental': {
+    title: 'Supplemental Data Sources',
+    aws: 'External — County, state, and commercial sources',
+    content: `
+      <p>Advanced data sources that power the identity graph and enable high-value use cases like probate recovery and lead generation.</p>
+      <ul>
+        <li><strong>Property ownership:</strong> County assessor records (free, per-county)</li>
+        <li><strong>Probate filings:</strong> Court records (varies by jurisdiction)</li>
+        <li><strong>Obituaries:</strong> Public obituary databases</li>
+        <li><strong>Business registrations:</strong> Secretary of State filings</li>
+        <li><strong>Address history:</strong> NCOA (paid via USPS licensees)</li>
+        <li><strong>Phase:</strong> Add after core unclaimed property MVP is stable</li>
+      </ul>
+    `
+  },
+  'scrapers': {
+    title: 'State Scrapers (Per-State Adapters)',
+    aws: 'AWS Lambda / ECS Scheduled Tasks',
+    content: `
+      <p>Each state gets its own adapter class that knows how to extract data from that state's specific portal or data format.</p>
+      <ul>
+        <li><strong>Pattern:</strong> Strategy pattern — StateAdapter interface with per-state implementations</li>
+        <li><strong>Runtime:</strong> Lambda for quick CSV downloads; ECS Tasks for long-running scrapes</li>
+        <li><strong>Retry logic:</strong> Exponential backoff, dead-letter queue for failures</li>
+        <li><strong>Rate limiting:</strong> Respectful crawling with configurable delays per state</li>
+        <li><strong>Output:</strong> Raw records pushed to SQS for downstream processing</li>
+      </ul>
+    `
+  },
+  'scheduler': {
+    title: 'Ingestion Scheduler',
+    aws: 'Amazon EventBridge',
+    content: `
+      <p>Orchestrates when each state's data is refreshed based on that state's update cadence.</p>
+      <ul>
+        <li><strong>Cron rules:</strong> Per-state schedules (some weekly, most monthly/quarterly)</li>
+        <li><strong>Triggers:</strong> Lambda functions or ECS task definitions</li>
+        <li><strong>Monitoring:</strong> CloudWatch alarms on missed runs or failures</li>
+        <li><strong>Manual override:</strong> Admin can trigger immediate re-ingestion for any state</li>
+      </ul>
+    `
+  },
+  'normalizer': {
+    title: 'Data Normalizer (ETL)',
+    aws: 'AWS Step Functions',
+    content: `
+      <p>Transforms raw state data into a unified schema. This is where the real data quality work happens.</p>
+      <ul>
+        <li><strong>Name normalization:</strong> "JOHN A SMITH" → "John A. Smith", handle suffixes, prefixes</li>
+        <li><strong>Address standardization:</strong> USPS format normalization, geocoding</li>
+        <li><strong>Deduplication:</strong> Cross-state record matching to identify same person/entity</li>
+        <li><strong>Schema mapping:</strong> Each state's fields → unified UnclaimedPropertyRecord</li>
+        <li><strong>Validation:</strong> Data quality checks, anomaly detection</li>
+      </ul>
+    `
+  },
+  'queue': {
+    title: 'Message Queue',
+    aws: 'Amazon SQS',
+    content: `
+      <p>Decouples ingestion from processing, providing backpressure and fault tolerance.</p>
+      <ul>
+        <li><strong>Standard queue:</strong> For bulk record processing (high throughput)</li>
+        <li><strong>FIFO queue:</strong> For notification triggers (exactly-once delivery)</li>
+        <li><strong>Dead-letter queue:</strong> Failed records for manual review</li>
+        <li><strong>Throughput:</strong> Handles millions of records per ingestion cycle</li>
+      </ul>
+    `
+  },
+  'raw-storage': {
+    title: 'Raw Data Lake',
+    aws: 'Amazon S3',
+    content: `
+      <p>Archives all raw source files before processing, enabling reprocessing and audit trails.</p>
+      <ul>
+        <li><strong>Structure:</strong> s3://raw-data/{state}/{date}/{filename}</li>
+        <li><strong>Lifecycle:</strong> Transition to Glacier after 90 days for cost savings</li>
+        <li><strong>Use cases:</strong> Reprocessing after schema changes, compliance audits, debugging</li>
+        <li><strong>Format:</strong> Original files preserved as-is (CSV, HTML, PDF)</li>
+      </ul>
+    `
+  },
+  'postgres': {
+    title: 'PostgreSQL (Primary Datastore)',
+    aws: 'Amazon RDS (Multi-AZ)',
+    content: `
+      <p>Core relational database storing all normalized unclaimed property records, user data, and claims.</p>
+      <ul>
+        <li><strong>Key tables:</strong> unclaimed_property_records, users, saved_searches, claims, notifications</li>
+        <li><strong>Extensions:</strong> pg_trgm (trigram fuzzy matching), PostGIS (geospatial), uuid-ossp</li>
+        <li><strong>Scaling:</strong> Read replicas for search queries, primary for writes</li>
+        <li><strong>Indexes:</strong> GIN indexes on name fields for fast trigram searches</li>
+        <li><strong>Estimated scale:</strong> 100M–500M records across all states</li>
+      </ul>
+    `
+  },
+  'opensearch': {
+    title: 'OpenSearch (Search Engine)',
+    aws: 'Amazon OpenSearch Service',
+    content: `
+      <p>Powers the primary search experience with advanced fuzzy matching and full-text search.</p>
+      <ul>
+        <li><strong>Indexing:</strong> Name, address, property type, state, amount ranges</li>
+        <li><strong>Fuzzy matching:</strong> Levenshtein distance, phonetic matching (Metaphone/Soundex)</li>
+        <li><strong>Scoring:</strong> Custom relevance scoring combining name match + address proximity</li>
+        <li><strong>Aggregations:</strong> Faceted search by state, property type, amount range</li>
+        <li><strong>Sync:</strong> CDC (Change Data Capture) from PostgreSQL via DMS or application-level</li>
+      </ul>
+    `
+  },
+  'cache': {
+    title: 'Cache Layer',
+    aws: 'Amazon ElastiCache (Redis)',
+    content: `
+      <p>Caches frequent queries and session data for sub-millisecond response times.</p>
+      <ul>
+        <li><strong>Query cache:</strong> Popular name searches (e.g., "John Smith" in California)</li>
+        <li><strong>Session store:</strong> User sessions, search history within session</li>
+        <li><strong>Rate limiting:</strong> Token bucket counters per API key</li>
+        <li><strong>TTL:</strong> Search results cached 1 hour, session data 24 hours</li>
+      </ul>
+    `
+  },
+  's3-processed': {
+    title: 'Processed Data Store',
+    aws: 'Amazon S3',
+    content: `
+      <p>Stores generated artifacts like claim forms, report exports, and user documents.</p>
+      <ul>
+        <li><strong>Claim packets:</strong> Auto-generated PDF claim forms per state</li>
+        <li><strong>Export files:</strong> User-requested CSV/Excel exports of search results</li>
+        <li><strong>Templates:</strong> State-specific claim form templates</li>
+        <li><strong>Access:</strong> Pre-signed URLs for secure, time-limited downloads</li>
+      </ul>
+    `
+  },
+  'search-svc': {
+    title: 'Search Service',
+    aws: 'ECS Fargate (Spring Boot)',
+    content: `
+      <p>The core service handling all search queries — the heart of the user-facing experience.</p>
+      <ul>
+        <li><strong>Endpoints:</strong> /api/search (name), /api/search/advanced (multi-field), /api/search/batch (bulk lookup)</li>
+        <li><strong>Matching pipeline:</strong> Exact → fuzzy → phonetic → nickname expansion</li>
+        <li><strong>Entity resolution:</strong> Links same person across states using name + address signals</li>
+        <li><strong>Performance target:</strong> < 200ms p99 for single searches</li>
+        <li><strong>API versioning:</strong> v1 for consumer, v2 for B2B with enhanced fields</li>
+      </ul>
+    `
+  },
+  'ingestion-svc': {
+    title: 'Ingestion Service',
+    aws: 'ECS Fargate (Spring Boot)',
+    content: `
+      <p>Manages the data pipeline — orchestrates scrapers, monitors jobs, handles failures.</p>
+      <ul>
+        <li><strong>Admin API:</strong> Trigger re-ingestion, view job status, retry failures</li>
+        <li><strong>State adapters:</strong> Registry of per-state connector configurations</li>
+        <li><strong>Health monitoring:</strong> Tracks data freshness per state, alerts on stale data</li>
+        <li><strong>Metrics:</strong> Records processed, errors, processing time per state</li>
+      </ul>
+    `
+  },
+  'user-svc': {
+    title: 'User Service',
+    aws: 'ECS Fargate + Amazon Cognito',
+    content: `
+      <p>Handles authentication, user profiles, and personalization features.</p>
+      <ul>
+        <li><strong>Auth:</strong> Cognito for signup/login (email, Google, Apple SSO)</li>
+        <li><strong>Profiles:</strong> Name, previous addresses, saved searches</li>
+        <li><strong>Money Watcher:</strong> Stored monitoring preferences per user</li>
+        <li><strong>Claims management:</strong> Track user's claim submissions and status</li>
+        <li><strong>API keys:</strong> Self-service API key management for B2B clients</li>
+      </ul>
+    `
+  },
+  'notification-svc': {
+    title: 'Notification Service',
+    aws: 'ECS + Amazon SES + SNS',
+    content: `
+      <p>Powers the "Money Watcher" feature — the key driver of user retention and monetization.</p>
+      <ul>
+        <li><strong>Triggers:</strong> New records matching saved searches, claim status updates, weekly digests</li>
+        <li><strong>Channels:</strong> Email (SES), push notifications (SNS), in-app</li>
+        <li><strong>Templates:</strong> Personalized HTML emails with match details and claim CTAs</li>
+        <li><strong>Batching:</strong> Digest mode to avoid notification fatigue</li>
+        <li><strong>Key metric:</strong> Email open rate and click-through to claim flow</li>
+      </ul>
+    `
+  },
+  'claims-svc': {
+    title: 'Claims Service',
+    aws: 'ECS Fargate',
+    content: `
+      <p>Manages the claim filing workflow — from form generation to submission tracking.</p>
+      <ul>
+        <li><strong>Form generation:</strong> Auto-fill state-specific claim forms with user data</li>
+        <li><strong>Document management:</strong> Upload/store required identity documents</li>
+        <li><strong>Status tracking:</strong> Pending, submitted, under review, approved, paid</li>
+        <li><strong>State routing:</strong> Knows which forms and processes each state requires</li>
+        <li><strong>Revenue trigger:</strong> This is where the success fee or filing fee is charged</li>
+      </ul>
+    `
+  },
+  'api-gateway': {
+    title: 'API Gateway',
+    aws: 'Amazon API Gateway',
+    content: `
+      <p>Single entry point for all API traffic — handles auth, rate limiting, and request routing.</p>
+      <ul>
+        <li><strong>Authentication:</strong> JWT validation via Cognito authorizer</li>
+        <li><strong>Rate limiting:</strong> Per-user and per-API-key throttling</li>
+        <li><strong>Routing:</strong> Path-based routing to backend services</li>
+        <li><strong>API tiers:</strong> Free (10 searches/day), Pro (1000/day), Enterprise (unlimited)</li>
+        <li><strong>Documentation:</strong> Auto-generated OpenAPI/Swagger docs</li>
+      </ul>
+    `
+  },
+  'react-app': {
+    title: 'React / Next.js Frontend',
+    aws: 'S3 Static Hosting + CloudFront',
+    content: `
+      <p>The consumer-facing web application — optimized for search conversion and claim flow completion.</p>
+      <ul>
+        <li><strong>Pages:</strong> Home (search), Results, Record Detail, Claim Flow, Dashboard, Account Settings</li>
+        <li><strong>SSR:</strong> Next.js server-side rendering for SEO (state-specific landing pages)</li>
+        <li><strong>Key UX:</strong> Instant search-as-you-type, result filters, "claim this" one-click flow</li>
+        <li><strong>Mobile-first:</strong> Responsive design, PWA support</li>
+        <li><strong>Analytics:</strong> Full funnel tracking (search → result → claim start → claim complete)</li>
+      </ul>
+    `
+  },
+  'cdn': {
+    title: 'CDN / Edge Distribution',
+    aws: 'Amazon CloudFront + ACM',
+    content: `
+      <p>Global content delivery for fast page loads and SSL termination.</p>
+      <ul>
+        <li><strong>Static assets:</strong> JS bundles, CSS, images cached at edge</li>
+        <li><strong>API caching:</strong> Popular search results cached at edge (short TTL)</li>
+        <li><strong>SSL:</strong> Free certificates via ACM, enforced HTTPS</li>
+        <li><strong>Performance:</strong> < 100ms TTFB globally</li>
+      </ul>
+    `
+  },
+  'dns': {
+    title: 'DNS Management',
+    aws: 'Amazon Route 53',
+    content: `
+      <p>Domain management with health checks and failover routing.</p>
+      <ul>
+        <li><strong>Domains:</strong> Primary domain + state-specific subdomains for SEO</li>
+        <li><strong>Health checks:</strong> Automated failover if primary region goes down</li>
+        <li><strong>Latency routing:</strong> Direct users to nearest edge location</li>
+      </ul>
+    `
+  },
+  'waf': {
+    title: 'Web Application Firewall',
+    aws: 'AWS WAF + Shield',
+    content: `
+      <p>Protects the platform from abuse, bots, and attacks.</p>
+      <ul>
+        <li><strong>Bot detection:</strong> Block scrapers trying to bulk-extract your cleaned data</li>
+        <li><strong>Rate limiting:</strong> IP-based and user-based request throttling</li>
+        <li><strong>DDoS protection:</strong> Shield Standard (free) + optional Shield Advanced</li>
+        <li><strong>SQL injection / XSS:</strong> Managed rule sets for common web attacks</li>
+        <li><strong>Critical because:</strong> Your cleaned data IS the product — protect it</li>
+      </ul>
+    `
+  },
+  'cloudwatch': {
+    title: 'Monitoring & Observability',
+    aws: 'CloudWatch + X-Ray',
+    content: `
+      <p>Full observability stack for operations and debugging.</p>
+      <ul>
+        <li><strong>Metrics:</strong> API latency, error rates, search volume, ingestion throughput</li>
+        <li><strong>Logs:</strong> Centralized logging from all services via CloudWatch Logs</li>
+        <li><strong>Tracing:</strong> X-Ray distributed tracing across services</li>
+        <li><strong>Dashboards:</strong> Business (searches/day, claims filed) + Ops (latency, errors, CPU)</li>
+        <li><strong>Alarms:</strong> PagerDuty integration for critical failures</li>
+      </ul>
+    `
+  },
+  'secrets': {
+    title: 'Secrets & Configuration',
+    aws: 'Secrets Manager + Systems Manager Parameter Store',
+    content: `
+      <p>Secure storage for credentials and runtime configuration.</p>
+      <ul>
+        <li><strong>Secrets Manager:</strong> Database passwords, API keys for state portals, SES credentials</li>
+        <li><strong>Parameter Store:</strong> Feature flags, state adapter configs, rate limits</li>
+        <li><strong>Rotation:</strong> Automatic credential rotation for RDS</li>
+        <li><strong>Access:</strong> IAM-based, least-privilege per service</li>
+      </ul>
+    `
+  },
+  'iam': {
+    title: 'IAM & Network Security',
+    aws: 'IAM + VPC + Security Groups',
+    content: `
+      <p>Defense-in-depth security architecture.</p>
+      <ul>
+        <li><strong>VPC:</strong> Private subnets for databases and services, public subnet only for ALB</li>
+        <li><strong>Security groups:</strong> Strict ingress/egress rules per service</li>
+        <li><strong>IAM roles:</strong> Per-service roles with minimal permissions</li>
+        <li><strong>Encryption:</strong> At rest (KMS) and in transit (TLS) for all data</li>
+        <li><strong>Compliance:</strong> SOC 2 Type II aligned controls</li>
+      </ul>
+    `
+  },
+  'cicd': {
+    title: 'CI/CD Pipeline',
+    aws: 'CodePipeline + CodeBuild',
+    content: `
+      <p>Automated build, test, and deployment pipeline.</p>
+      <ul>
+        <li><strong>Source:</strong> GitHub (or CodeCommit) trigger on push to main</li>
+        <li><strong>Build:</strong> Maven/Gradle build, Docker image creation</li>
+        <li><strong>Test:</strong> Unit tests, integration tests, contract tests</li>
+        <li><strong>Deploy:</strong> Blue/green deployment to ECS Fargate</li>
+        <li><strong>Environments:</strong> Dev → Staging → Production with manual approval gate</li>
+      </ul>
+    `
+  }
+};
+
+function showDetail(id) {
+  const d = details[id];
+  if (!d) return;
+  document.getElementById('detailTitle').textContent = d.title;
+  document.getElementById('detailAws').textContent = d.aws;
+  document.getElementById('detailContent').innerHTML = d.content;
+  document.getElementById('detailOverlay').classList.add('active');
+}
+
+function hideDetail(e) {
+  if (e && e.target !== document.getElementById('detailOverlay')) return;
+  document.getElementById('detailOverlay').classList.remove('active');
+}
+if (!arguments.length) {
+  // allow closing with click on overlay
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    document.getElementById('detailOverlay').classList.remove('active');
+  }
+});
+</script>
+
+</body>
+</html>

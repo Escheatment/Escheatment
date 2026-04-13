@@ -1,0 +1,36 @@
+# === Java / Spring Boot ===
+escheatment-api/target/
+escheatment-api/*.jar
+escheatment-api/*.war
+
+# H2 database files
+escheatment-api/data/
+
+# Maven
+.mvn/
+mvnw
+mvnw.cmd
+
+# === Node / React ===
+escheatment-ui/node_modules/
+escheatment-ui/dist/
+escheatment-ui/.env
+escheatment-ui/.env.local
+
+# === IDE ===
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+*.swp
+*.swo
+*~
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Raw data files (large CSVs) ===
+data/raw/
